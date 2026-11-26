@@ -9,6 +9,11 @@ Wertpapier_ID | Kurs_EUR | Anlageklasse | Name | Zielgewicht_%
 
 Vorgang: KAUF, VERKAUF, DIVIDENDE, GEBUEHR, SPLIT.
 All trading prices and fees use the transaction currency; FX converts them to EUR.
+
+Web-Daten (modules/_webdata.py):
+- Kurs_EUR, Name und Anlageklasse leer lassen -> kommen aus dem Web (Yahoo Finance).
+- Spalte FX: statt einer Zahl einen Währungscode (z. B. USD) eintragen -> EZB-Kurs vom Transaktionstag.
+- Aktiensplits werden automatisch ergänzt (außer für Wertpapiere mit eigener SPLIT-Zeile).
 """
 from __future__ import annotations
 
@@ -26,6 +31,23 @@ from modules._table_engine import (
     parse_date,
     round_eur,
 )
+from modules._webdata import WebData
+
+
+def _blank(value):
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _web_mode(value, label):
+    """ja / ergaenzen / nein (Groß-/Kleinschreibung egal, auch TRUE/FALSE aus Excel)."""
+    text = "ja" if _blank(value) else str(value).strip().lower()
+    if text in {"ja", "j", "an", "1", "true", "web"}:
+        return "ja"
+    if text in {"ergänzen", "ergaenzen", "lücken", "luecken"}:
+        return "ergaenzen"
+    if text in {"nein", "n", "aus", "0", "false"}:
+        return "nein"
+    raise ValueError(f"{label}: erlaubt sind ja, ergänzen oder nein (nicht {text!r}).")
 
 
 def _xirr(cashflows):
@@ -76,23 +98,31 @@ class Aktienportfolio(FlexibleTableMixin, Module):
     description = (
         "Verarbeitet Transaktionen beliebiger Länge mit FIFO-Lots, realisierten und "
         "unrealisierten Ergebnissen, Dividenden, Fremdwährungen, XIRR, Zielquoten, "
-        "Rebalancing und langfristigen Sparplan-Szenarien."
+        "Rebalancing und langfristigen Sparplan-Szenarien. Holt Kurse, Namen, Splits "
+        "und Wechselkurse auf Wunsch automatisch aus dem Web."
     )
     aktiv_standard = True
 
     TABLE_FIELDS = {"transaktionen_start": 10, "kurse_start": 5}
 
     inputs = [
-        Field("transaktionen_start", "Transaktionsbuch: Startzelle (10 Spalten)", "text", default="A28", example="A28", cell="A28", help="Datum | ID/ISIN | Name | KAUF/VERKAUF/DIVIDENDE/GEBUEHR/SPLIT | Stück | Kurs/Betrag | Gebühren | FX nach EUR | Quellensteuer EUR | Notiz"),
-        Field("kurse_start", "Kurs- und Zielgewichtstabelle: Startzelle (5 Spalten)", "text", default="L28", example="L28", cell="L28", help="ID/ISIN | aktueller Kurs EUR | AKTIE/AKTIENFONDS/MISCHFONDS/SONSTIG | Name | Zielgewicht %"),
-        Field("bewertungsstichtag", "Bewertungsstichtag (JJJJ-MM-TT; leer = letztes Transaktionsdatum)", "text", default="", example="2026-11-20", cell="J25"),
+        Field("transaktionen_start", "Transaktionsbuch: Startzelle (10 Spalten)", "text", default="A28", example="A28", cell="A28", help="Datum | ID/ISIN | Name | KAUF/VERKAUF/DIVIDENDE/GEBUEHR/SPLIT | Stück | Kurs/Betrag | Gebühren | FX nach EUR (Zahl ODER Währungscode wie USD) | Quellensteuer EUR | Notiz"),
+        Field("kurse_start", "Kurs- und Zielgewichtstabelle: Startzelle (5 Spalten)", "text", default="L28", example="L28", cell="L28", help="ID/ISIN | aktueller Kurs EUR (leer = Web) | AKTIE/AKTIENFONDS/MISCHFONDS/SONSTIG (leer = Web) | Name (leer = Web) | Zielgewicht %"),
+        Field("bewertungsstichtag", "Bewertungsstichtag (JJJJ-MM-TT; leer = heute bei Web-Daten, sonst letztes Transaktionsdatum)", "text", default="", example="2026-11-20", cell="J25"),
         Field("sparrate_monatlich", "Geplante zusätzliche Sparrate pro Monat (€)", "float", default=0, example=250, cell="K25"),
         Field("prognose_jahre", "Sparplan-Prognose (Jahre)", "int", default=10, example=10, cell="K26"),
         Field("rendite_erwartet_pct", "Renditeannahme p.a. (%) – Szenario, keine Prognose", "float", default=5, example=5, cell="K27"),
+        Field("web_daten", "Web-Daten: ja / ergänzen / nein", "text", default="ja", example="ja", cell="J26", help="ja = Kurse, Namen, Anlageklasse und Wechselkurse aus dem Web (manuelle Kurse nur als Rückfall). ergänzen = nur Lücken füllen, manuelle Werte gewinnen. nein = alles manuell."),
+        Field("web_splits", "Aktiensplits automatisch aus dem Web: ja / nein", "text", default="ja", example="ja", cell="J27", help="Nur aktiv, wenn Web-Daten nicht 'nein' sind. Wertpapiere mit eigener SPLIT-Zeile werden nie automatisch angepasst."),
     ]
     settings = []
 
     def calculate(self, inputs: dict, settings: dict) -> dict:
+        web_mode = _web_mode(inputs.get("web_daten"), "Web-Daten")
+        web_on = web_mode != "nein"
+        splits_on = web_on and _web_mode(inputs.get("web_splits"), "Web-Splits") != "nein"
+        web = WebData() if web_on else None
+
         raw_transactions = inputs.get("_transaktionen_start_rows", [])
         raw_quotes = inputs.get("_kurse_start_rows", [])
         transactions = []
@@ -112,7 +142,14 @@ class Aktienportfolio(FlexibleTableMixin, Module):
             quantity = number(row[4] if len(row) > 4 else None, 0, f"{asset_id}: Stück")
             price_or_amount = number(row[5] if len(row) > 5 else None, 0, f"{asset_id}: Kurs/Betrag")
             fees = number(row[6] if len(row) > 6 else None, 0, f"{asset_id}: Gebühren")
-            fx = number(row[7] if len(row) > 7 else None, 1, f"{asset_id}: FX")
+            # FX: Zahl (wie bisher) ODER dreistelliger Währungscode (USD, CHF, ...) -> EZB-Kurs vom Transaktionstag
+            fx_raw = row[7] if len(row) > 7 else None
+            fx_currency = None
+            if isinstance(fx_raw, str) and len(fx_raw.strip()) == 3 and fx_raw.strip().isalpha():
+                fx_currency = fx_raw.strip().upper()
+                fx = 1.0
+            else:
+                fx = number(fx_raw, 1, f"{asset_id}: FX")
             withholding = number(row[8] if len(row) > 8 else None, 0, f"{asset_id}: Quellensteuer")
             note = str(row[9] or "").strip() if len(row) > 9 else ""
             if action not in {"KAUF", "VERKAUF", "DIVIDENDE", "GEBUEHR", "SPLIT"}:
@@ -123,10 +160,12 @@ class Aktienportfolio(FlexibleTableMixin, Module):
                 raise ValueError(f"Transaktion {row_no}: Kauf/Verkauf benötigt positive Stückzahl und nichtnegativen Kurs.")
             if action == "SPLIT" and price_or_amount <= 0 and quantity <= 0:
                 raise ValueError(f"Transaktion {row_no}: SPLIT benötigt den Splitfaktor in Spalte F oder E.")
+            if fx_currency and fx_currency != "EUR" and not web_on:
+                raise ValueError(f"Transaktion {row_no}: Währungscode {fx_currency} in Spalte H, aber Web-Daten sind aus – trage den Wechselkurs als Zahl ein.")
             transactions.append({
-                "date": date_value, "asset_id": asset_id, "name": name, "action": action,
-                "quantity": quantity, "price": price_or_amount, "fees": fees, "fx": fx,
-                "withholding": withholding, "note": note, "row_no": row_no,
+                "date": date_value, "asset_id": asset_id, "name": name, "name_given": name != asset_id,
+                "action": action, "quantity": quantity, "price": price_or_amount, "fees": fees, "fx": fx,
+                "fx_currency": fx_currency, "withholding": withholding, "note": note, "row_no": row_no,
             })
         transactions.sort(key=lambda x: (x["date"], x["row_no"]))
 
@@ -137,20 +176,67 @@ class Aktienportfolio(FlexibleTableMixin, Module):
             asset_id = str(row[0] or "").strip().upper() if len(row) > 0 else ""
             if not asset_id:
                 continue
+            price_given = len(row) > 1 and not _blank(row[1])
             price = number(row[1] if len(row) > 1 else None, 0, f"{asset_id}: aktueller Kurs")
+            type_given = len(row) > 2 and not _blank(row[2])
             asset_type = normalise(row[2] if len(row) > 2 else "AKTIE") or "AKTIE"
             if asset_type not in {"AKTIE", "AKTIENFONDS", "MISCHFONDS", "ANLEIHE", "SONSTIG"}:
                 raise ValueError(f"{asset_id}: Anlageklasse muss AKTIE, AKTIENFONDS, MISCHFONDS, ANLEIHE oder SONSTIG sein.")
+            name_given = len(row) > 3 and not _blank(row[3])
             name = str(row[3] or asset_id).strip() if len(row) > 3 else asset_id
             target = number(row[4] if len(row) > 4 else None, 0, f"{asset_id}: Zielgewicht")
             if price < 0 or not 0 <= target <= 100:
                 raise ValueError(f"{asset_id}: Kurs darf nicht negativ und Zielgewicht muss 0–100 % sein.")
-            quotes[asset_id] = {"price": price, "type": asset_type, "name": name, "target": target}
+            quotes[asset_id] = {
+                "price": price, "price_given": price_given, "type": asset_type, "type_given": type_given,
+                "name": name, "name_given": name_given, "target": target,
+            }
 
-        valuation_date = parse_date(inputs.get("bewertungsstichtag"), "Bewertungsstichtag") or last_transaction_date
+        # Mit Web-Daten ist "leer" = heute (Live-Kurse); ohne Web bleibt es das letzte Transaktionsdatum.
+        explicit_date = parse_date(inputs.get("bewertungsstichtag"), "Bewertungsstichtag")
+        valuation_date = explicit_date or (dt.date.today() if web_on else last_transaction_date)
         future_transactions = [tx for tx in transactions if valuation_date and tx["date"] > valuation_date]
         if future_transactions:
             transactions = [tx for tx in transactions if tx["date"] <= valuation_date]
+
+        # ---- Web-Daten Teil 1: Wechselkurse je Transaktionstag, automatische Splits -----------------
+        web_fx_report = []
+        auto_splits = []
+        if web:
+            fx_keys = {(tx["fx_currency"], tx["date"]) for tx in transactions if tx["fx_currency"] and tx["fx_currency"] != "EUR"}
+            rates = web.map_parallel(lambda key: web.fx_to_eur(key[0], key[1]), fx_keys)
+            for tx in transactions:
+                if tx["fx_currency"] and tx["fx_currency"] != "EUR":
+                    rate = rates.get((tx["fx_currency"], tx["date"]))
+                    if rate is None:
+                        raise ValueError(
+                            f"Transaktion {tx['row_no']}: Wechselkurs {tx['fx_currency']}/EUR für {tx['date'].isoformat()} "
+                            f"konnte nicht geladen werden. Trage den Kurs als Zahl in Spalte H ein oder versuche es später erneut."
+                        )
+                    tx["fx"] = rate
+                    web_fx_report.append({"transaktion": tx["row_no"], "datum": tx["date"].isoformat(), "waehrung": tx["fx_currency"], "eur_pro_einheit": round(rate, 6)})
+
+            if splits_on:
+                first_buy = {}
+                manual_split_assets = set()
+                for tx in transactions:  # bereits nach Datum sortiert
+                    if tx["action"] == "KAUF":
+                        first_buy.setdefault(tx["asset_id"], tx["date"])
+                    elif tx["action"] == "SPLIT":
+                        manual_split_assets.add(tx["asset_id"])
+                todo = [a for a in first_buy if a not in manual_split_assets]
+                found = web.map_parallel(lambda a: web.splits(a, first_buy[a], valuation_date), todo)
+                for asset_id, items in found.items():
+                    for split_day, factor in items or []:
+                        transactions.append({
+                            "date": split_day, "asset_id": asset_id, "name": asset_id, "name_given": False,
+                            "action": "SPLIT", "quantity": 0.0, "price": factor, "fees": 0.0, "fx": 1.0,
+                            "fx_currency": None, "withholding": 0.0, "note": "automatisch (Yahoo Finance)",
+                            "row_no": 0, "auto": True,
+                        })
+                        auto_splits.append({"wertpapier_id": asset_id, "datum": split_day.isoformat(), "faktor": round(factor, 6)})
+                transactions.sort(key=lambda x: (x["date"], x["row_no"]))
+
         lots = {}
         names = {}
         realized = {}
@@ -166,8 +252,12 @@ class Aktienportfolio(FlexibleTableMixin, Module):
 
         for tx in transactions:
             asset_id = tx["asset_id"]
-            names[asset_id] = tx["name"]
-            quotes.setdefault(asset_id, {"price": None, "type": "AKTIE", "name": tx["name"], "target": 0.0})
+            if tx["name_given"] or asset_id not in names:
+                names[asset_id] = tx["name"]
+            quotes.setdefault(asset_id, {
+                "price": None, "price_given": False, "type": "AKTIE", "type_given": False,
+                "name": tx["name"], "name_given": tx["name_given"], "target": 0.0,
+            })
             asset_lots = lots.setdefault(asset_id, [])
             date_value = tx["date"]
             fx = tx["fx"]
@@ -220,7 +310,38 @@ class Aktienportfolio(FlexibleTableMixin, Module):
                 for lot in asset_lots:
                     lot["quantity"] *= factor
                     lot["unit_cost_eur"] /= factor
-                action_ledger.append({"datum": date_value.isoformat(), "id": asset_id, "vorgang": "SPLIT", "faktor": factor})
+                action_ledger.append({"datum": date_value.isoformat(), "id": asset_id, "vorgang": "SPLIT", "faktor": factor, "quelle": "Web (Yahoo Finance)" if tx.get("auto") else "manuell"})
+
+        # ---- Web-Daten Teil 2: Kurse, Namen, Anlageklasse für die gehaltenen Positionen -------------
+        web_report = []
+        if web:
+            held_ids = [a for a, asset_lots in lots.items() if sum(lot["quantity"] for lot in asset_lots) > 1e-8]
+            web_prices = web.map_parallel(lambda a: web.price_eur(a, valuation_date), held_ids)
+            for asset_id in held_ids:
+                quote = quotes[asset_id]
+                info = web_prices.get(asset_id)
+                if info:
+                    if web_mode == "ja" or not quote["price_given"]:
+                        quote["price"] = info["price_eur"]
+                        source = "web"
+                    else:
+                        source = "manuell"
+                    if not quote["name_given"]:
+                        tx_name = names.get(asset_id, asset_id)
+                        quote["name"] = tx_name if tx_name != asset_id else info["name"]
+                    if not quote["type_given"] and info["type"]:
+                        quote["type"] = info["type"]
+                    web_report.append({
+                        "wertpapier_id": asset_id, "quelle": source, "yahoo_symbol": info["symbol"],
+                        "boersenwaehrung": info["currency"], "kurs_eur": info["price_eur"],
+                        "kursdatum": info["price_day"], "eur_pro_einheit": info["fx_to_eur"],
+                    })
+                elif quote["price_given"]:
+                    web.note(f"{asset_id}: Web-Kurs nicht verfügbar – manueller Kurs wird verwendet.")
+                    web_report.append({"wertpapier_id": asset_id, "quelle": "manuell (Web fehlgeschlagen)", "kurs_eur": quote["price"]})
+                else:
+                    quote["price"] = None  # statt stillschweigend 0 € -> löst die Warnung "Kurs fehlt" aus
+                    web_report.append({"wertpapier_id": asset_id, "quelle": "fehlt"})
 
         position_rows = []
         current_value_total = 0.0
@@ -302,6 +423,11 @@ class Aktienportfolio(FlexibleTableMixin, Module):
             concentration_warnings.append({"hinweis": "Mindestens eine gehaltene Position hat keinen Kurs. Marktwert, Gesamtgewinn, XIRR und Rebalancing werden daher nicht vollständig ausgewiesen."})
         if future_transactions:
             concentration_warnings.append({"hinweis": f"{len(future_transactions)} Transaktion(en) nach dem Bewertungsstichtag wurden nicht berücksichtigt."})
+        if web:
+            for message in web.notes:
+                concentration_warnings.append({"hinweis": f"Web: {message}"})
+            if auto_splits:
+                concentration_warnings.append({"hinweis": f"{len(auto_splits)} Aktiensplit(s) automatisch aus dem Web übernommen (siehe web_daten_json). Falls deine Stückzahlen schon splitbereinigt sind: Web-Splits auf 'nein' stellen."})
 
         monthly_saving = number(inputs.get("sparrate_monatlich"), 0, "Sparrate")
         years = integer(inputs.get("prognose_jahre"), 10, "Prognosejahre")
@@ -323,8 +449,13 @@ class Aktienportfolio(FlexibleTableMixin, Module):
         if not transactions:
             concentration_warnings.append({"hinweis": "Keine Transaktionen gefunden. Prüfe die Transaktions-Startzelle."})
 
+        web_info = {"modus": web_mode} if not web else {
+            "modus": web_mode, "kurse": web_report, "wechselkurse": web_fx_report,
+            "splits_automatisch": auto_splits, "meldungen": web.notes,
+        }
+
         return {
-            "transaktionen_anzahl": len(transactions),
+            "transaktionen_anzahl": len([tx for tx in transactions if not tx.get("auto")]),
             "positionen_anzahl": len([p for p in position_rows if p["stueck"] > 0]),
             "bewertungsstichtag": valuation_date.isoformat() if valuation_date else "nicht verfügbar",
             "marktwert_eur": current_value_total if current_value_complete else None,
@@ -347,4 +478,5 @@ class Aktienportfolio(FlexibleTableMixin, Module):
             "transaktionsjournal_json": json_text(action_ledger),
             "prognose_json": json_text(forecast),
             "risikohinweise_json": json_text(concentration_warnings),
+            "web_daten_json": json_text(web_info),
         }
