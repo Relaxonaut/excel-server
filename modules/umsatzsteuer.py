@@ -37,11 +37,40 @@ class Umsatzsteuer(FlexibleTableMixin, Module):
     TABLE_FIELDS = {"buchungen_start": 8}
 
     inputs = [
-        Field("buchungen_start", "Buchungstabelle: Startzelle (8 Spalten)", "text", default="A16", example="A16", cell="A16", help="Spalten: Datum | Beleg-ID | Vorgang | Betrag | NETTO/BRUTTO | Steuersatz | Vorsteuer JA/NEIN | Notiz"),
-        Field("zeitraum_von", "Zeitraum von (JJJJ-MM-TT; leer = offen)", "text", default="", example="2026-11-01", cell="B13"),
-        Field("zeitraum_bis", "Zeitraum bis (JJJJ-MM-TT; leer = offen)", "text", default="", example="2026-11-30", cell="C13"),
-        Field("kleinunternehmer", "Kleinunternehmerregelung nach § 19 UStG aktiv", "bool", default=False, example=False, cell="D13"),
-    ]
+    Field(
+        "buchungen_start",
+        "Buchungstabelle: Startzelle (8 Spalten)",
+        "text",
+        default="A89",
+        example="A89",
+        cell="A89",
+        help="Spalten: Datum | Beleg_ID | Vorgang | Betrag | Betragstyp | Steuersatz_% | Vorsteuerabzug | Notiz."
+    ),
+    Field(
+        "zeitraum_von",
+        "Zeitraum von (JJJJ-MM-TT; leer = offen)",
+        "text",
+        default="",
+        example="2026-11-01",
+        cell="B85"
+    ),
+    Field(
+        "zeitraum_bis",
+        "Zeitraum bis (JJJJ-MM-TT; leer = offen)",
+        "text",
+        default="",
+        example="2026-11-30",
+        cell="B86"
+    ),
+    Field(
+        "kleinunternehmer",
+        "Kleinunternehmerregelung nach § 19 UStG aktiv",
+        "bool",
+        default=False,
+        example=False,
+        cell="B87"
+    ),
+]
     settings = []
 
     def calculate(self, inputs: dict, settings: dict) -> dict:
