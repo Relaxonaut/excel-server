@@ -322,17 +322,98 @@ class Schuldenabbau(FlexibleTableMixin, Module):
     }
 
     inputs = [
-        Field("schulden_tabelle_start", "Schulden-Tabelle: Startzelle (14 Spalten)", "text", default="A4", example="A4", cell="A4", help="Der Zellbezug ist die obere linke Zelle deiner Schuldenliste."),
-        Field("nettoeinkommen", "Monatliches Nettoeinkommen (€)", "float", default=0, example=3000, cell="B1"),
-        Field("lebenshaltung", "Notwendige Lebenshaltungskosten (€)", "float", default=0, example=1900, cell="C1"),
-        Field("reserve_puffer", "Monatliche Rücklage / Sicherheitspuffer (€)", "float", default=0, example=100, cell="D1"),
-        Field("budget_override", "Schuldenbudget gesamt (€); 0 = automatisch", "float", default=0, example=0, cell="E1"),
-        Field("strategie", "Tilgungsstrategie", "select", default="VERGLEICH", example="VERGLEICH", cell="F1", options=["VERGLEICH", "AVALANCHE", "SNOWBALL", "CASHFLOW", "QUICKWINS", "CUSTOM"]),
-        Field("max_monate", "Maximale Planlaufzeit (Monate)", "int", default=360, example=360, cell="G1"),
-        Field("startmonat", "Planungsstart (JJJJ-MM-TT)", "text", default="", example="2026-12-01", cell="H1"),
-        Field("sonderzahlungen_start", "Sonderzahlungen: Startzelle (3 Spalten)", "text", default="Q4", example="Q4", cell="Q4", help="Spalten: Monat_Index | Betrag_EUR | Grund. Leer lassen, wenn keine Sonderzahlungen geplant sind."),
-        Field("budgetverlauf_start", "Budgetverlauf: Startzelle (2 Spalten)", "text", default="T4", example="T4", cell="T4", help="Spalten: Monat_Index | gesamtes Schuldenbudget_EUR. Budget gilt ab diesem Monat fortlaufend."),
-    ]
+    Field(
+        "schulden_tabelle_start",
+        "Schulden-Tabelle: Startzelle (14 Spalten)",
+        "text",
+        default="A125",
+        example="A125",
+        cell="A125",
+        help="Spalten: ID | Gläubiger | Kategorie | Restschuld | Sollzins | Mindestzahlung | Rückstand | Schutzstufe | Priorität | Umschuldungszins | Gebühr | Zinswechsel | Zinssatz nach Wechsel | Notiz."
+    ),
+    Field(
+        "nettoeinkommen",
+        "Monatliches Nettoeinkommen (€)",
+        "float",
+        default=0,
+        example=4944.25,
+        cell="B116"
+    ),
+    Field(
+        "lebenshaltung",
+        "Notwendige Lebenshaltungskosten (€)",
+        "float",
+        default=0,
+        example=4031.83,
+        cell="B117"
+    ),
+    Field(
+        "reserve_puffer",
+        "Monatliche Rücklage / Sicherheitspuffer (€)",
+        "float",
+        default=0,
+        example=150,
+        cell="B118"
+    ),
+    Field(
+        "budget_override",
+        "Schuldenbudget gesamt (€); 0 = automatisch",
+        "float",
+        default=0,
+        example=0,
+        cell="B119"
+    ),
+    Field(
+        "strategie",
+        "Tilgungsstrategie",
+        "select",
+        default="VERGLEICH",
+        example="VERGLEICH",
+        cell="B120",
+        options=[
+            "VERGLEICH",
+            "AVALANCHE",
+            "SNOWBALL",
+            "CASHFLOW",
+            "QUICKWINS",
+            "CUSTOM"
+        ]
+    ),
+    Field(
+        "max_monate",
+        "Maximale Planlaufzeit (Monate)",
+        "int",
+        default=360,
+        example=360,
+        cell="B121"
+    ),
+    Field(
+        "startmonat",
+        "Planungsstart (JJJJ-MM-TT)",
+        "text",
+        default="",
+        example="2027-01-01",
+        cell="B122"
+    ),
+    Field(
+        "sonderzahlungen_start",
+        "Sonderzahlungen: Startzelle (3 Spalten)",
+        "text",
+        default="A148",
+        example="A148",
+        cell="A148",
+        help="Spalten: Monat_Index | Betrag_EUR | Grund."
+    ),
+    Field(
+        "budgetverlauf_start",
+        "Budgetverlauf: Startzelle (2 Spalten)",
+        "text",
+        default="G148",
+        example="G148",
+        cell="G148",
+        help="Spalten: Monat_Index | Schuldenbudget_EUR. Änderungen gelten fortlaufend."
+    ),
+]
     settings = []
 
     def calculate(self, inputs: dict, settings: dict) -> dict:
