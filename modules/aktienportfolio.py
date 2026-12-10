@@ -106,15 +106,75 @@ class Aktienportfolio(FlexibleTableMixin, Module):
     TABLE_FIELDS = {"transaktionen_start": 10, "kurse_start": 5}
 
     inputs = [
-        Field("transaktionen_start", "Transaktionsbuch: Startzelle (10 Spalten)", "text", default="A28", example="A28", cell="A28", help="Datum | ID/ISIN | Name | KAUF/VERKAUF/DIVIDENDE/GEBUEHR/SPLIT | Stück | Kurs/Betrag | Gebühren | FX nach EUR (Zahl ODER Währungscode wie USD) | Quellensteuer EUR | Notiz"),
-        Field("kurse_start", "Kurs- und Zielgewichtstabelle: Startzelle (5 Spalten)", "text", default="L28", example="L28", cell="L28", help="ID/ISIN | aktueller Kurs EUR (leer = Web) | AKTIE/AKTIENFONDS/MISCHFONDS/SONSTIG (leer = Web) | Name (leer = Web) | Zielgewicht %"),
-        Field("bewertungsstichtag", "Bewertungsstichtag (JJJJ-MM-TT; leer = heute bei Web-Daten, sonst letztes Transaktionsdatum)", "text", default="", example="2026-11-20", cell="J25"),
-        Field("sparrate_monatlich", "Geplante zusätzliche Sparrate pro Monat (€)", "float", default=0, example=250, cell="K25"),
-        Field("prognose_jahre", "Sparplan-Prognose (Jahre)", "int", default=10, example=10, cell="K26"),
-        Field("rendite_erwartet_pct", "Renditeannahme p.a. (%) – Szenario, keine Prognose", "float", default=5, example=5, cell="K27"),
-        Field("web_daten", "Web-Daten: ja / ergänzen / nein", "text", default="ja", example="ja", cell="J26", help="ja = Kurse, Namen, Anlageklasse und Wechselkurse aus dem Web (manuelle Kurse nur als Rückfall). ergänzen = nur Lücken füllen, manuelle Werte gewinnen. nein = alles manuell."),
-        Field("web_splits", "Aktiensplits automatisch aus dem Web: ja / nein", "text", default="ja", example="ja", cell="J27", help="Nur aktiv, wenn Web-Daten nicht 'nein' sind. Wertpapiere mit eigener SPLIT-Zeile werden nie automatisch angepasst."),
-    ]
+    Field(
+        "transaktionen_start",
+        "Transaktionsbuch: Startzelle (10 Spalten)",
+        "text",
+        default="A50",
+        example="A50",
+        cell="A50",
+        help="Datum | Wertpapier_ID | Name | Vorgang | Stück | Kurs/Betrag | Gebühren | FX_EUR | Quellensteuer_EUR | Notiz"
+    ),
+    Field(
+        "kurse_start",
+        "Kurs- und Zielgewichtstabelle: Startzelle (5 Spalten)",
+        "text",
+        default="L50",
+        example="L50",
+        cell="L50",
+        help="Wertpapier_ID | Kurs_EUR | Anlageklasse | Name | Zielgewicht_%"
+    ),
+    Field(
+        "bewertungsstichtag",
+        "Bewertungsstichtag (JJJJ-MM-TT)",
+        "text",
+        default="",
+        example="2026-11-26",
+        cell="B47"
+    ),
+    Field(
+        "sparrate_monatlich",
+        "Geplante zusätzliche Sparrate pro Monat (€)",
+        "float",
+        default=250,
+        example=250,
+        cell="D47"
+    ),
+    Field(
+        "prognose_jahre",
+        "Sparplan-Prognose (Jahre)",
+        "int",
+        default=5,
+        example=5,
+        cell="B48"
+    ),
+    Field(
+        "rendite_erwartet_pct",
+        "Renditeannahme p.a. (%) – Szenario, keine Prognose",
+        "float",
+        default=5,
+        example=5,
+        cell="F48"
+    ),
+    Field(
+        "web_daten",
+        "Web-Daten: ja / ergänzen / nein",
+        "text",
+        default="ergänzen",
+        example="ergänzen",
+        cell="F47",
+        help="ja = Web-Daten verwenden und manuelle Kurse bei verfügbaren Web-Kursen überschreiben. ergänzen = nur fehlende Werte ergänzen. nein = alles manuell."
+    ),
+    Field(
+        "web_splits",
+        "Aktiensplits automatisch aus dem Web: ja / nein",
+        "text",
+        default="ja",
+        example="ja",
+        cell="D48",
+        help="Nur aktiv, wenn Web-Daten nicht auf nein stehen. Manuelle SPLIT-Buchungen verhindern die automatische Split-Ergänzung für das betreffende Wertpapier."
+    ),
+]
     settings = []
 
     def calculate(self, inputs: dict, settings: dict) -> dict:
